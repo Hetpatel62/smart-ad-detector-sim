@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Ad Detector UI</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 24px; background: #f4f6fb; color: #1c1f2a; }
+    header { margin-bottom: 24px; }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    p { margin: 4px 0 12px; color: #4b5563; }
+    label { display: block; margin: 8px 0 4px; font-weight: 600; }
+    input { width: 100%; max-width: 320px; padding: 8px 10px; margin-bottom: 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    button { padding: 10px 16px; border: none; border-radius: 6px; background: #2563eb; color: white; cursor: pointer; margin-right: 8px; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .controls { margin-bottom: 18px; }
+    .status { margin-top: 12px; color: #2563eb; }
+    table { width: 100%; border-collapse: collapse; background: white; box-shadow: 0 0 0 1px rgba(148,163,184,.2); }
+    th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; font-weight: 700; }
+    tbody tr:hover { background: #f8fafc; }
+    .empty { padding: 24px; font-style: italic; color: #6b7280; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Smart Ad Detector</h1>
+    <p>View detected events stored by the backend. Refresh to load the latest events.</p>
+  </header>
+
+  <div class="controls">
+    <label for="videoName">Filter by video name</label>
+    <input id="videoName" placeholder="Enter video name substring" />
+    <label for="minChange">Minimum change value</label>
+    <input id="minChange" type="number" min="0" placeholder="e.g. 10000000" />
+    <button id="refreshBtn">Refresh events</button>
+    <button id="healthBtn">Check backend health</button>
+    <span class="status" id="statusText">Ready.</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Video name</th>
+        <th>Timestamp</th>
+        <th>Change value</th>
+      </tr>
+    </thead>
+    <tbody id="eventsBody">
+      <tr><td class="empty" colspan="4">No events loaded yet.</td></tr>
+    </tbody>
+  </table>
+
+  <script>
+    const videoNameInput = document.getElementById('videoName');
+    const minChangeInput = document.getElementById('minChange');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const healthBtn = document.getElementById('healthBtn');
+    const statusText = document.getElementById('statusText');
+    const eventsBody = document.getElementById('eventsBody');
+
+    const buildUrl = () => {
+      const params = new URLSearchParams();
+      const videoName = videoNameInput.value.trim();
+      const minChange = minChangeInput.value;
+      if (videoName) params.append('videoName', videoName);
+      if (minChange) params.append('minChangeValue', minChange);
+      return '/api/detections?' + params.toString();
+    };
+
+    const renderEvents = (events) => {
+      eventsBody.innerHTML = '';
+      if (!events || events.length === 0) {
+        eventsBody.innerHTML = '<tr><td class="empty" colspan="4">No detection events found.</td></tr>';
+        return;
+      }
+      for (const event of events) {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td>${event.id || ''}</td>
+          <td>${event.videoName || ''}</td>
+          <td>${event.timestamp || ''}</td>
+          <td>${event.changeValue?.toLocaleString() || ''}</td>
+        `;
+        eventsBody.appendChild(row);
+      }
+    };
+
+    const setStatus = (text, isError = false) => {
+      statusText.textContent = text;
+      statusText.style.color = isError ? '#b91c1c' : '#2563eb';
+    };
+
+    const loadEvents = async () => {
+      setStatus('Loading events...');
+      refreshBtn.disabled = true;
+      healthBtn.disabled = true;
+      try {
+        const response = await fetch(buildUrl());
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const events = await response.json();
+        renderEvents(events);
+        setStatus(`Loaded ${events.length} event(s).`);
+      } catch (error) {
+        renderEvents([]);
+        setStatus('Failed to load events: ' + error.message, true);
+      } finally {
+        refreshBtn.disabled = false;
+        healthBtn.disabled = false;
+      }
+    };
+
+    const checkHealth = async () => {
+      setStatus('Checking health...');
+      refreshBtn.disabled = true;
+      healthBtn.disabled = true;
+      try {
+        const response = await fetch('/api/health');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const result = await response.json();
+        setStatus(`Backend status: ${result.status}`);
+      } catch (error) {
+        setStatus('Health check failed: ' + error.message, true);
+      } finally {
+        refreshBtn.disabled = false;
+        healthBtn.disabled = false;
+      }
+    };
+
+    refreshBtn.addEventListener('click', loadEvents);
+    healthBtn.addEventListener('click', checkHealth);
+    window.addEventListener('load', loadEvents);
+  </script>
+</body>
+</html>
